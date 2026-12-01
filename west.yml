@@ -9,7 +9,7 @@ manifest:
   projects:
     - name: zephyr
       remote: zephyr-rtos
-      revision: main # v4.4.2-rc1
+      revision: v4.5.0
       west-commands: scripts/west-commands.yml
       import:
         name-allowlist:

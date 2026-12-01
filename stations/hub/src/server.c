@@ -25,7 +25,7 @@
 
 #define HTTPS_PORT 443
 
-#define CONTENT_TYPE      "text/plain"
+#define HTTP_CONTENT_TEXT "text/plain"
 #define RESPONSE_BUF_SIZE 32
 
 #define BASE64_IN_SIZE  384
@@ -55,31 +55,7 @@ void create_server_thread(void) {
 static int http_response_cb(struct http_response *rsp, enum http_final_call final_data,
                             void *user_data) {
   LOG_INF("HTTP status: %u (%s)", rsp->http_status_code, rsp->http_status);
-
-  /*
-    static int response_len;
-    static char response_buf[RESPONSE_BUF_SIZE];
-
-    if (rsp->body_found && rsp->body_frag_len > 0) {
-    size_t copy = MIN(rsp->body_frag_len, RESPONSE_BUF_SIZE - response_len - 1);
-    memcpy(&response_buf[response_len], rsp->body_frag_start, copy);
-
-    response_len += copy;
-    response_buf[response_len] = '\0';
-  }
-
-  if (final_data == HTTP_DATA_FINAL) {
-    LOG_DBG("HTTP response: %s", response_buf);
-
-    if (!strcmp(response_buf, "OK")) {
-      LOG_INF("Data upload successful");
-    } else {
-      LOG_ERR("Upload failed: %s", response_buf);
-    }
-
-    response_len = 0;
-  }*/
-
+  LOG_HEXDUMP_DBG(rsp->recv_buf, rsp->data_len, "HTTP response: ");
   return 0;
 }
 
@@ -128,31 +104,28 @@ static int payload_cb(int sock, struct http_request *req __unused, void *user_da
 
 static int server_upload_data(int sock, const uint8_t *data, const size_t len) {
   static uint8_t recv_buf[512];
-  static const char *const headers[] = {
-      "Content-Type: " CONTENT_TYPE "\r\n",
-      NULL,
-  };
+
+  if (!len) {
+    return 0;
+  }
 
   upload_ctx_t ctx = {
       .data = data,
       .len  = len,
   };
 
-  if (!len) {
-    return 0;
-  }
-
   struct http_request req = {
-      .method        = HTTP_POST,
-      .host          = SERVER_HOST,
-      .url           = CONFIG_SERVER_URL "?api-key=" CONFIG_SERVER_SECRET,
-      .protocol      = "HTTP/1.1",
-      .header_fields = headers,
-      .payload_cb    = payload_cb,
-      .payload_len   = ROUND_UP(4 * len / 3, 4),
-      .recv_buf      = recv_buf,
-      .recv_buf_len  = sizeof(recv_buf),
-      .response      = http_response_cb,
+      .method             = HTTP_POST,
+      .content_type_value = HTTP_CONTENT_TEXT,
+      .host               = SERVER_HOST,
+      .url                = CONFIG_SERVER_URL "?api-key=" CONFIG_SERVER_SECRET,
+      .protocol           = "HTTP/1.1",
+      .payload_cb         = payload_cb,
+      .payload_len        = ROUND_UP(4 * len / 3, 4),
+      .recv_buf           = recv_buf,
+      .recv_buf_len       = sizeof(recv_buf),
+      .response           = http_response_cb,
+      .http_cb            = &parser_settings,
   };
 
   // Wait 10 seconds (10_000 milliseconds) for response
@@ -218,18 +191,16 @@ static void server_tx_thread(void *p1 __unused, void *p2 __unused, void *p3 __un
       continue;
     }
 
-    LOG_INF("Sem given");
-
-    ret = server_upload_data(sock, (uint8_t *)g_csi_msg_buf,
-                             g_csi_msg_count * sizeof(g_csi_msg_buf[0]));
+    ret = server_upload_data(sock, (uint8_t *)g_csi_msg_buf, g_csi_msg_count * CSI_MSG_SIZE);
     if (ret < 0) {
       LOG_ERR("CSI - No response from Google Apps Script (%d)", ret);
     } else {
-      LOG_INF("CSI - Sent %d bytes to Google Apps Script", ret);
+      LOG_INF("CSI - Sent %d bytes to Google Apps Script from %zu", ret,
+              g_csi_msg_count * CSI_MSG_SIZE);
     }
 
-    ret = server_upload_data(sock, (uint8_t *)g_sensor_msg_buf,
-                             g_sensor_msg_count * (LORA_HDR_SIZE + 8 + SENSOR_DATA_SIZE));
+    ret =
+        server_upload_data(sock, (uint8_t *)g_sensor_msg_buf, g_sensor_msg_count * SENSOR_MSG_SIZE);
     if (ret < 0) {
       LOG_ERR("Sensor - No response from Google Apps Script (%d)", ret);
     } else {

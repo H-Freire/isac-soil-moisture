@@ -38,54 +38,55 @@ static void lora_rx_thread(void *p1 __unused, void *p2 __unused, void *p3 __unus
     size_t csi_msg_count    = 0;
     size_t sensor_msg_count = 0;
 
-    {
-      size_t i;
-      k_timeout_t timeout;
-      for (i = 0, timeout = K_FOREVER; i < MAX_MSGS && !K_TIMEOUT_EQ(timeout, K_NO_WAIT);
-           i++, timeout   = sys_timepoint_timeout(deadline)) {
-        pkt = (lora_data_t *)&g_csi_msg_buf[i];
+    for (size_t i = 0; i < MAX_MSGS; i++) {
+      pkt = (lora_data_t *)&g_csi_msg_buf[i];
 
-        int len = lora_recv(g_lora_dev, (uint8_t *)pkt, sizeof(*pkt), timeout, &rssi, &snr);
+      int len = lora_recv(g_lora_dev, (uint8_t *)pkt, sizeof(*pkt), sys_timepoint_timeout(deadline),
+                          &rssi, &snr);
 
-        if (len < 0) {
-          LOG_ERR("LoRa recv failed (%d)", len);
-          continue;
-        }
-
-        if (pkt->hdr.magic != LORA_MAGIC) {
-          LOG_ERR("LoRa message not intended for device");
-          continue;
-        }
-
-        switch (pkt->hdr.id) {
-        case LORA_DATA_ID: {
-          if (!i) {
-            // Set deadline after first valid message received
-            deadline = sys_timepoint_calc(K_SECONDS(SENSING_INTERVAL_SEC - 120));
-          }
-
-          if (pkt->hdr.type == MSG_ID_SENSORS) {
-            static size_t s_sensor_msg_idx;
-
-            memcpy(&g_sensor_msg_buf[s_sensor_msg_idx], (uint8_t *)pkt, SENSOR_MSG_SIZE);
-            s_sensor_msg_idx =
-                (s_sensor_msg_idx + 1) % (sizeof(g_sensor_msg_buf) / sizeof(g_sensor_msg_buf[0]));
-
-            i--;
-            sensor_msg_count++;
-          } else { // MSG_ID_CSI
-            csi_msg_count++;
-          }
-          break;
-        }
-        case LORA_ACK_REQ_ID:
-        default:
-          break;
-        }
-
-        LOG_DBG("LoRa RX len: %d, RSSI: %d dBm, SNR: %d db", len, rssi, snr);
-        LOG_HEXDUMP_DBG(&pkt->payload, len, "Sensor msg payload");
+      if (len == -ETIMEDOUT) {
+        LOG_INF("LoRa recv timedout");
+        break;
       }
+
+      if (len < 0) {
+        LOG_ERR("LoRa recv failed (%d)", len);
+        continue;
+      }
+
+      if (pkt->hdr.magic != LORA_MAGIC) {
+        LOG_ERR("LoRa message not intended for device");
+        continue;
+      }
+
+      switch (pkt->hdr.id) {
+      case LORA_DATA_ID: {
+        if (!i) {
+          // Set deadline after first valid message received
+          deadline = sys_timepoint_calc(K_SECONDS(SENSING_INTERVAL_SEC - 120));
+        }
+
+        if (pkt->hdr.type == MSG_ID_SENSORS) {
+          static size_t s_sensor_msg_idx;
+
+          memcpy(&g_sensor_msg_buf[s_sensor_msg_idx], (uint8_t *)pkt, SENSOR_MSG_SIZE);
+          s_sensor_msg_idx =
+              (s_sensor_msg_idx + 1) % (sizeof(g_sensor_msg_buf) / sizeof(g_sensor_msg_buf[0]));
+
+          i--;
+          sensor_msg_count++;
+        } else { // MSG_ID_CSI
+          csi_msg_count++;
+        }
+        break;
+      }
+      case LORA_ACK_REQ_ID:
+      default:
+        break;
+      }
+
+      LOG_DBG("LoRa RX len: %d, RSSI: %d dBm, SNR: %d db", len, rssi, snr);
+      LOG_HEXDUMP_DBG(&pkt->payload, len, "Sensor msg payload");
     }
 
     g_csi_msg_count    = csi_msg_count;
