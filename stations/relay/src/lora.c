@@ -43,14 +43,14 @@ static void lora_tx_thread(void *p1 __unused, void *p2 __unused, void *p3 __unus
     item = (csi_item_t *)k_fifo_get(&g_lora_fifo, K_FOREVER);
 
     const msg_t *const msg = (msg_t *)item->data;
+    data.timestamp_sec     = get_timestamp();
 
     switch (msg->hdr.id) {
     case MSG_ID_SENSORS: {
       const sensor_data_t *const pkt = (sensor_data_t *)&msg->payload.sensor;
 
       memcpy((uint8_t *)&data.payload.sensor, (uint8_t *)pkt, SENSOR_DATA_SIZE);
-      data.hdr.type      = MSG_ID_SENSORS;
-      data.timestamp_sec = get_timestamp();
+      data.hdr.type = MSG_ID_SENSORS;
 
       int ret = lora_send(s_lora_dev, (uint8_t *)&data, LORA_HDR_SIZE + SENSOR_DATA_SIZE);
       if (ret < 0) {
@@ -62,8 +62,7 @@ static void lora_tx_thread(void *p1 __unused, void *p2 __unused, void *p3 __unus
       const csi_data_t *const pkt = (csi_data_t *)&msg->payload.csi;
       for (size_t i = 0; i < pkt->count; i++) {
         memcpy((uint8_t *)&data.payload.csi, (uint8_t *)&pkt->data[i], CSI_DATA_SIZE);
-        data.hdr.type      = MSG_ID_CSI;
-        data.timestamp_sec = get_timestamp();
+        data.hdr.type = MSG_ID_CSI;
 
         int ret = lora_send(s_lora_dev, (uint8_t *)&data, LORA_HDR_SIZE + CSI_DATA_SIZE);
         if (ret < 0) {
