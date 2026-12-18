@@ -138,8 +138,8 @@ static void wifi_rx_thread(void *p1 __unused, void *p2 __unused, void *p3 __unus
     // Send shared allocated memory to both storage and lora threads (reference counting)
     atomic_set(&item->refs, 2);
 
-    k_fifo_put(&g_storage_fifo, item);
-    k_fifo_put(&g_lora_fifo, item);
+    k_msgq_put(&g_storage_msgq, &item, K_NO_WAIT);
+    k_msgq_put(&g_lora_msgq, &item, K_NO_WAIT);
   }
 }
 

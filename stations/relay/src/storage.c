@@ -47,20 +47,21 @@ void create_storage_thread(void) {
                   storage_thread, NULL, NULL, NULL, STORAGE_PRIORITY, 0, K_NO_WAIT);
 }
 
-void sd_card_init(void) {
-  static const char *disk_pdrv = DISK_DRIVE_NAME;
-
-  if (disk_access_ioctl(disk_pdrv, DISK_IOCTL_CTRL_INIT, NULL)) {
-    LOG_ERR("Failed to init " DISK_DRIVE_NAME);
-    return;
+int sd_card_init(void) {
+  int ret = disk_access_ioctl(DISK_DRIVE_NAME, DISK_IOCTL_CTRL_INIT, NULL);
+  if (ret < 0) {
+    LOG_ERR("Failed to initialize SD card: %d", ret);
+    return ret;
   }
 
-  if (fs_mount(&s_mp)) {
-    LOG_ERR(DISK_DRIVE_NAME " mount failed");
-    return;
+  ret = fs_mount(&s_mp);
+  if (ret < 0) {
+    LOG_ERR("Failed to mount SD card: %d", ret);
+    return ret;
   }
 
-  LOG_INF(DISK_DRIVE_NAME " mounted successfully");
+  LOG_INF("SD card mounted successfully");
+  return 0;
 }
 
 static void storage_thread(void *p1 __unused, void *p2 __unused, void *p3 __unused) {
@@ -68,14 +69,19 @@ static void storage_thread(void *p1 __unused, void *p2 __unused, void *p3 __unus
   // Lower half corresponds to CSI files, while the upper half corresponds to reference sensors
   file_node_t open_files[2 * MAX_DEVICES] = {};
 
-  sd_card_init();
+  if (sd_card_init() < 0) {
+    return;
+  }
 
   while (true) {
     void *write_data;
     size_t write_size, start_idx, end_idx;
     const uint8_t (*mac_addr)[MAC_ADDR_LEN];
 
-    pkt = k_fifo_get(&g_storage_fifo, K_FOREVER);
+    if (k_msgq_get(&g_storage_msgq, &pkt, K_FOREVER)) {
+      LOG_ERR("Failed to acquire message for storage");
+      continue;
+    }
 
     const msg_t *const msg = (const msg_t *)pkt->data;
     switch (msg->hdr.id) {
@@ -96,13 +102,14 @@ static void storage_thread(void *p1 __unused, void *p2 __unused, void *p3 __unus
       break;
     }
     default: {
-      LOG_WRN("Unexpected message type");
+      LOG_WRN("Storage unrecognized message type");
+      release_item(pkt);
       continue;
     }
     }
 
-    uint32_t dev_key =
-        (*mac_addr[2] << 24) | (*mac_addr[3] << 16) | (*mac_addr[4] << 8) | *mac_addr[5];
+    uint32_t dev_key = ((uint32_t)(*mac_addr)[2] << 24) | ((uint32_t)(*mac_addr)[3] << 16) |
+                       ((uint32_t)(*mac_addr)[4] << 8) | (uint32_t)(*mac_addr)[5];
 
     int8_t free_idx   = -1;
     int8_t target_idx = -1;
@@ -148,10 +155,12 @@ static void storage_thread(void *p1 __unused, void *p2 __unused, void *p3 __unus
                   target_idx);
         } else {
           LOG_ERR("Failed to open file %s (%d)", file_path, err);
+          release_item(pkt);
           continue;
         }
       } else {
         LOG_ERR("Max devices reached. Cannot open new file");
+        release_item(pkt);
         continue;
       }
     }

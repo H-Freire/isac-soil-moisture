@@ -40,10 +40,13 @@ static void lora_tx_thread(void *p1 __unused, void *p2 __unused, void *p3 __unus
   lora_init(s_lora_dev, true);
 
   while (true) {
-    item = (csi_item_t *)k_fifo_get(&g_lora_fifo, K_FOREVER);
+    if (k_msgq_get(&g_lora_msgq, &item, K_FOREVER)) {
+      LOG_ERR("Failed to acquire message for LoRa transmission");
+      continue;
+    }
 
     const msg_t *const msg = (msg_t *)item->data;
-    data.timestamp_sec     = get_timestamp();
+    data.hdr.timestamp_sec = get_timestamp();
 
     switch (msg->hdr.id) {
     case MSG_ID_SENSORS: {
@@ -74,13 +77,11 @@ static void lora_tx_thread(void *p1 __unused, void *p2 __unused, void *p3 __unus
       break;
     }
     default: {
-      LOG_WRN("Unrecognized message received");
+      LOG_WRN("LoRa unrecognized message received");
       break;
     }
     }
 
-    if (atomic_dec(&item->refs) == 1) {
-      k_mem_slab_free(&g_csi_slab, (void *)item);
-    }
+    release_item(item);
   }
 }

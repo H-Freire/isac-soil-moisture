@@ -14,19 +14,19 @@
 #define LORA_NODE DT_ALIAS(lora0)
 
 typedef struct {
-  void *fifo_reserved;
   atomic_t refs;
-  uint8_t data[MSG_HDR_SIZE + MAX_MSG_PAYLOAD * CSI_DATA_SIZE];
+  uint8_t data[MSG_HDR_SIZE + 1 + MAX_MSG_PAYLOAD * CSI_DATA_SIZE];
 } csi_item_t;
 
 extern struct k_event g_ap_events;
-extern struct k_fifo g_lora_fifo;
-extern struct k_fifo g_storage_fifo;
+extern struct k_msgq g_lora_msgq;
+extern struct k_msgq g_storage_msgq;
 extern struct k_mem_slab g_csi_slab;
 
+void release_item(csi_item_t *item);
 void create_storage_thread(void);
 void ap_init(void);
-void sd_card_init(void);
+int sd_card_init(void);
 int rtc_sync(void);
 uint64_t get_timestamp(void);
 int get_current_utc(char *buf, size_t buf_size);
