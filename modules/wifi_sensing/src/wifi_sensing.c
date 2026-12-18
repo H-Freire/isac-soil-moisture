@@ -89,6 +89,7 @@ static void net_event_handler(struct net_mgmt_event_callback *cb, uint64_t mgmt_
 
   case NET_EVENT_WIFI_DISCONNECT_COMPLETE: {
     LOG_INF("Disconnected from %s", CONFIG_WIFI_SSID);
+    break;
   }
 
   case NET_EVENT_IPV4_ADDR_ADD: {
