@@ -13,8 +13,8 @@
 #define LORA_MAGIC    0xDEADC0DE
 #define LORA_HDR_SIZE sizeof(lora_msg_hdr_t)
 
-#define CSI_MSG_SIZE    (LORA_HDR_SIZE + 8 + CSI_DATA_SIZE)
-#define SENSOR_MSG_SIZE (LORA_HDR_SIZE + 8 + SENSOR_DATA_SIZE)
+#define CSI_MSG_SIZE    (LORA_HDR_SIZE + CSI_DATA_SIZE)
+#define SENSOR_MSG_SIZE (LORA_HDR_SIZE + SENSOR_DATA_SIZE)
 
 enum {
   LORA_DATA_ID    = 0x0987,
@@ -26,6 +26,8 @@ typedef struct {
   uint32_t magic;
   uint16_t id;
   uint16_t type;
+
+  uint64_t timestamp_sec;
 } PACKED lora_msg_hdr_t;
 
 typedef struct {
@@ -36,7 +38,6 @@ typedef struct {
 
 typedef struct {
   lora_msg_hdr_t hdr;
-  uint64_t timestamp_sec;
 
   union {
     wifi_metrics_t csi;
