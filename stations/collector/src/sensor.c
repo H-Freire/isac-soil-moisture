@@ -85,12 +85,11 @@ static void sensor_thread(void *p1 __unused, void *p2 __unused, void *p3 __unuse
      * mean = E(x)
      * std² = E{[x - E(x)]²} => E(x²) - E(x)²
      *
-     * std_mean = std / sqrt(N)
+     * std_mean = sqrt(std² * N / (N - 1))
      */
-    std /= SENSOR_SAMPLES;
-    mean /= SENSOR_SAMPLES;
+    std = (uint32_t)sqrtf((float)(std - mean * mean) / (SENSOR_SAMPLES - 1));
 
-    std = (uint32_t)sqrtf(((float)std - mean * mean) / (SENSOR_SAMPLES - 1));
+    mean /= SENSOR_SAMPLES;
 
     size_t count           = 0;
     uint32_t filtered_mean = 0;

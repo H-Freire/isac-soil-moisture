@@ -61,10 +61,10 @@ static void wifi_csi_rx_cb(void *ctx, wifi_csi_info_t *info) {
   wifi_metrics_t frame;
 
   if (!info || !info->buf) {
-    LOG_WRN("<invalid arg> wifi_csi_cb. info: %p %" PRIu16 " %" PRIu16, info->buf, info->len,
-            info->rx_seq);
+    LOG_WRN("Invalid argument on wifi_csi_cb");
     return;
   }
+
   const wifi_pkt_rx_ctrl_t *rx_ctrl       = &info->rx_ctrl;
   const wifi_action_frame_t *action_frame = (wifi_action_frame_t *)info->hdr;
   const msg_t *msg                        = (msg_t *)&action_frame->body;
@@ -85,7 +85,11 @@ static void wifi_csi_rx_cb(void *ctx, wifi_csi_info_t *info) {
   }
   const probe_data_t *probe_msg = (probe_data_t *)&msg->payload.probe;
 
-  memcpy(frame.csi, info->buf, info->len);
+  if (info->len != sizeof(frame.csi)) {
+    LOG_WRN("Unexpected CSI frame length");
+  }
+
+  memcpy(frame.csi, info->buf, MIN(info->len, sizeof(frame.csi)));
   frame.rssi = rx_ctrl->rssi;
   frame.agc  = ((wifi_rx_ctrl_phy_t *)info)->agc_gain;
   frame.seq  = probe_msg->seq;
@@ -137,7 +141,7 @@ void wifi_csi_init(void) {
 }
 
 static void csi_thread(void *p1 __unused, void *p2 __unused, void *p3 __unused) {
-  static uint8_t msg_buf[MSG_COUNT][MSG_HDR_SIZE + MAX_MSG_PAYLOAD * CSI_DATA_SIZE];
+  static uint8_t msg_buf[MSG_COUNT][MSG_HDR_SIZE + 1 + MAX_MSG_PAYLOAD * CSI_DATA_SIZE];
 
   k_event_wait(&g_net_events, NET_READY, false, K_FOREVER);
 
@@ -148,6 +152,8 @@ static void csi_thread(void *p1 __unused, void *p2 __unused, void *p3 __unused) 
     esp_wifi_set_csi(true);
 
     uint8_t count = 0;
+
+    k_timepoint_t deadline = sys_timepoint_calc(K_FOREVER);
     for (size_t tx = 0; tx < MSG_COUNT; tx++) {
       msg_t *const msg = (msg_t *)msg_buf[tx];
       msg->hdr.id      = MSG_ID_CSI;
@@ -157,11 +163,15 @@ static void csi_thread(void *p1 __unused, void *p2 __unused, void *p3 __unused) 
       pkt->count            = 0;
       for (size_t i = 0; i < MAX_MSG_PAYLOAD; i++) {
         // Reception timeout after one sensing window
-        k_timeout_t timeout = i ? K_SECONDS(SENSING_WINDOW_SEC) : K_FOREVER;
-
-        if (k_msgq_get(&s_csi_msgq, &pkt->data[i], timeout)) {
+        if (k_msgq_get(&s_csi_msgq, &pkt->data[i], sys_timepoint_timeout(deadline))) {
           goto transmit;
         }
+
+        // Set deadline after first CSI frame collected (tx == i == 0)
+        if (!tx && !i) {
+          deadline = sys_timepoint_calc(K_SECONDS(SENSING_WINDOW_SEC));
+        }
+
         memcpy(pkt->data[i].mac, g_mac_addr, MAC_ADDR_LEN);
         pkt->count++;
       }
@@ -177,8 +187,9 @@ static void csi_thread(void *p1 __unused, void *p2 __unused, void *p3 __unused) 
     for (size_t i = 0; i < count; i++) {
       k_event_wait(&g_net_events, NET_READY, false, K_FOREVER);
 
-      int ret = send(sock, msg_buf[i],
-                     MSG_HDR_SIZE + ((msg_t *)msg_buf[i])->payload.csi.count * CSI_DATA_SIZE, 0);
+      int ret =
+          send(sock, msg_buf[i],
+               MSG_HDR_SIZE + 1 + ((msg_t *)msg_buf[i])->payload.csi.count * CSI_DATA_SIZE, 0);
 
       if (ret < 0) {
         LOG_ERR("Failed to send CSI UDP packet: %d", errno);

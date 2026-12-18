@@ -23,8 +23,8 @@
 #define RF_SWITCH_NODE DT_NODELABEL(rf_switch)
 
 typedef enum {
-  INT_ANT,
-  EXT_ANT,
+  INT_ANT = 0,
+  EXT_ANT = 1,
 } antenna_e;
 
 static const struct gpio_dt_spec s_ant_sel = GPIO_DT_SPEC_GET(RF_SWITCH_NODE, select_gpios);
