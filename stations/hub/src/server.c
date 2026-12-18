@@ -125,7 +125,6 @@ static int server_upload_data(int sock, const uint8_t *data, const size_t len) {
       .recv_buf           = recv_buf,
       .recv_buf_len       = sizeof(recv_buf),
       .response           = http_response_cb,
-      .http_cb            = &parser_settings,
   };
 
   // Wait 10 seconds (10_000 milliseconds) for response
